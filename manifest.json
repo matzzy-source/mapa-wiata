@@ -1,0 +1,10 @@
+{
+"name": "Mapa Fizyczna Świata 2",
+"short_name": "Mapa Świata",
+"description": "Interaktywna mapa fizyczna świata do nauki rzek, jezior, kanałów, wysp i półwyspów w trybie offline.",
+"start_url": "./index.html",
+"display": "standalone",
+"background_color": "#020617",
+"theme_color": "#0f172a",
+"orientation": "any"
+}
