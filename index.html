@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Mapa Świata" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Mapa fizyczna świata 2 – Rzeki, jeziora, kanały, wyspy, półwyspy</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            rzeka: '#06b6d4',
+            jezioro: '#2563eb',
+            kanal: '#d946ef',
+            wyspa: '#10b981',
+            polwysep: '#f59e0b',
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Google Fonts & FontAwesome -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Custom Leaflet Tooltip & Popup styles */
+    .leaflet-popup-content-wrapper {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+      border: 1px solid #334155 !important;
+      border-radius: 1rem !important;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5) !important;
+      padding: 4px !important;
+    }
+    .leaflet-popup-tip {
+      background: #0f172a !important;
+      border: 1px solid #334155 !important;
+    }
+    .leaflet-container {
+      background-color: #090d16 !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+
+    /* Animated Map Markers */
+    .marker-badge {
+      display: flex;
+      items-center: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-weight: 700;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      border: 2px solid #ffffff;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      cursor: pointer;
+    }
+    .marker-badge:hover {
+      transform: scale(1.25) translateY(-3px);
+      z-index: 1000 !important;
+    }
+    .marker-active {
+      animation: pulse-ring 1.5s infinite;
+      transform: scale(1.3);
+      z-index: 1000 !important;
+    }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+      70% { box-shadow: 0 0 0 14px rgba(14, 165, 233, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+    }
+
+    /* Glowing River Lines */
+    .river-path {
+      transition: all 0.3s;
+      filter: drop-shadow(0px 0px 4px rgba(6, 182, 212, 0.8));
+    }
+    .river-path:hover, .river-active {
+      stroke-width: 6 !important;
+      stroke: #67e8f9 !important;
+      filter: drop-shadow(0px 0px 8px #22d3ee) !important;
+    }
+
+    .canal-path {
+      stroke-dasharray: 6, 6;
+      animation: dash 20s linear infinite;
+    }
+    @keyframes dash {
+      to { stroke-dashoffset: -100; }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden">
+
+  <!-- TOP NAVBAR -->
+  <header class="h-16 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between z-30 shrink-0">
+    <div class="flex items-center space-x-3">
+      <div class="bg-gradient-to-tr from-cyan-600 via-blue-600 to-indigo-600 text-white p-2.5 rounded-xl shadow-lg shadow-cyan-500/20">
+        <i class="fa-solid fa-earth-americas text-xl"></i>
+      </div>
+      <div>
+        <h1 class="font-bold text-base sm:text-lg text-slate-100 leading-tight">
+          Mapa Fizyczna Świata 2
+        </h1>
+        <p class="text-xs text-slate-400 hidden md:block">
+          Rzeki, jeziora, kanały, wyspy i półwyspy • Arkusz Szkolny
+        </p>
+      </div>
+    </div>
+
+    <!-- Controls Toolbar -->
+    <div class="flex items-center space-x-2">
+      
+      <!-- Map Layer Switcher -->
+      <div class="bg-slate-950 p-1 rounded-xl border border-slate-800 flex items-center text-xs">
+        <button id="layer-phys-btn" onclick="setTileLayer('physical')" class="px-2.5 py-1.5 rounded-lg font-medium bg-slate-800 text-cyan-400 shadow-sm transition flex items-center space-x-1" title="Fizyczna bez podpisów (idealna do nauki)">
+          <i class="fa-solid fa-mountain text-xs"></i>
+          <span class="hidden sm:inline">Bez etykiet (Nauka)</span>
+        </button>
+        <button id="layer-topo-btn" onclick="setTileLayer('topo')" class="px-2.5 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center space-x-1" title="Pokaż podgląd geograficzny z etykietami">
+          <i class="fa-solid fa-map text-xs"></i>
+          <span class="hidden sm:inline">Z podpisami</span>
+        </button>
+      </div>
+
+      <!-- Mode Switcher (Explore vs Quiz) -->
+      <div class="bg-slate-950 p-1 rounded-xl border border-slate-800 flex items-center text-xs">
+        <button id="mode-explore-btn" onclick="switchMode('explore')" class="px-3 py-1.5 rounded-lg font-semibold bg-cyan-600 text-white shadow-sm transition">
+          <i class="fa-solid fa-compass mr-1"></i> Przeglądaj
+        </button>
+        <button id="mode-quiz-btn" onclick="switchMode('quiz')" class="px-3 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-graduation-cap mr-1"></i> Quiz
+        </button>
+      </div>
+
+      <!-- Mobile Sidebar Drawer Toggle Button -->
+      <button onclick="toggleSidebar()" class="md:hidden bg-slate-800 hover:bg-slate-700 text-slate-200 p-2.5 rounded-xl border border-slate-700">
+        <i class="fa-solid fa-list-ul"></i>
+      </button>
+
+    </div>
+  </header>
+
+  <!-- MAIN APP WORKSPACE -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: INTERACTIVE EXPLORER & FILTERS -->
+    <aside id="sidebar" class="w-full md:w-80 lg:w-96 bg-slate-900/95 backdrop-blur-md border-r border-slate-800 flex flex-col z-20 transition-transform duration-300 absolute md:relative inset-y-0 left-0 -translate-x-full md:translate-x-0 shadow-2xl md:shadow-none">
+      
+      <!-- Search & Filters Header -->
+      <div class="p-3 sm:p-4 border-b border-slate-800 space-y-2.5 bg-slate-900">
+        
+        <!-- Search Input -->
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+          <input 
+            type="text" 
+            id="search-input" 
+            oninput="handleSearch()"
+            placeholder="Szukaj nazwy lub kodu (np. Amazonka, A, 42)..." 
+            class="w-full pl-9 pr-8 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition"
+          />
+          <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+
+        <!-- Continent Tabs Filter -->
+        <div class="overflow-x-auto no-scrollbar pb-1">
+          <div class="flex space-x-1 text-[11px] font-medium w-max">
+            <button onclick="setContinent('ALL')" id="cont-ALL" class="cont-btn active px-2.5 py-1 rounded-lg bg-cyan-600 text-white transition">Wszystkie</button>
+            <button onclick="setContinent('Ameryka Południowa')" id="cont-SA" class="cont-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition">Am. Południowa</button>
+            <button onclick="setContinent('Ameryka Północna')" id="cont-NA" class="cont-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition">Am. Północna</button>
+            <button onclick="setContinent('Afryka')" id="cont-AF" class="cont-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition">Afryka</button>
+            <button onclick="setContinent('Azja')" id="cont-AS" class="cont-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition">Azja</button>
+            <button onclick="setContinent('Australia i Oceania')" id="cont-AU" class="cont-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition">Australia/Oceania</button>
+          </div>
+        </div>
+
+        <!-- Category Filter Pills -->
+        <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+          <button onclick="setCategory('ALL')" id="cat-ALL" class="cat-btn active py-1.5 px-2 rounded-lg bg-slate-800 border border-cyan-500/50 text-cyan-400 font-semibold text-center truncate transition">
+            Wszystkie (<span id="cnt-ALL">0</span>)
+          </button>
+          <button onclick="setCategory('rzeka')" id="cat-rzeka" class="cat-btn py-1.5 px-2 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-800 text-cyan-400 text-center truncate transition">
+            🌊 Rzeki (<span id="cnt-rzeka">0</span>)
+          </button>
+          <button onclick="setCategory('jezioro')" id="cat-jezioro" class="cat-btn py-1.5 px-2 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-800 text-blue-400 text-center truncate transition">
+            💧 Jeziora (<span id="cnt-jezioro">0</span>)
+          </button>
+          <button onclick="setCategory('kanal')" id="cat-kanal" class="cat-btn py-1.5 px-2 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-800 text-fuchsia-400 text-center truncate transition">
+            🚧 Kanały (<span id="cnt-kanal">0</span>)
+          </button>
+          <button onclick="setCategory('wyspa')" id="cat-wyspa" class="cat-btn py-1.5 px-2 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-800 text-emerald-400 text-center truncate transition">
+            🏝️ Wyspy (<span id="cnt-wyspa">0</span>)
+          </button>
+          <button onclick="setCategory('polwysep')" id="cat-polwysep" class="cat-btn py-1.5 px-2 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-800 text-amber-400 text-center truncate transition">
+            ⛰️ Półwyspy (<span id="cnt-polwysep">0</span>)
+          </button>
+        </div>
+
+        <!-- Mistakes / Review Filter Bar -->
+        <div class="pt-1 border-t border-slate-800/80 flex items-center justify-between gap-1.5 text-[11px]">
+          <button onclick="toggleMistakesFilter()" id="filter-mistakes-btn" class="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-950 border border-rose-500/30 hover:bg-rose-950/40 text-rose-300 font-semibold flex items-center justify-center space-x-1.5 transition">
+            <i class="fa-solid fa-triangle-exclamation text-rose-400"></i>
+            <span>Do powtórki (<span id="cnt-mistakes">0</span>)</span>
+          </button>
+          <button onclick="clearAllMistakes()" id="clear-mistakes-btn" title="Wyczyść historię błędów" class="hidden py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 border border-slate-700 transition">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- DYNAMIC ITEM LIST -->
+      <div id="items-list" class="flex-1 overflow-y-auto p-3 space-y-1">
+        <!-- Rendered via JS -->
+      </div>
+
+      <!-- SIDEBAR FOOTER -->
+      <div class="p-3 border-t border-slate-800 bg-slate-950 text-xs text-slate-400 flex items-center justify-between">
+        <span>Widoczne obiekty: <b id="visible-count" class="text-cyan-400">0</b></span>
+        <button onclick="resetMapPosition()" class="hover:text-white transition flex items-center space-x-1">
+          <i class="fa-solid fa-globe"></i>
+          <span>Cały świat</span>
+        </button>
+      </div>
+
+    </aside>
+
+    <!-- RIGHT CONTAINER: REAL LEAFLET MAP & OVERLAYS -->
+    <main class="flex-1 relative overflow-hidden flex flex-col">
+      
+      <!-- MAP CANVAS -->
+      <div id="leaflet-map" class="w-full h-full z-10"></div>
+
+      <!-- MAP LEGEND OVERLAY (KRYSTALICZNIE CZYSTE ODROŻNIENIE FORM GEOGRAFICZNYCH) -->
+      <div class="absolute bottom-5 right-5 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 p-3 rounded-2xl shadow-2xl max-w-xs text-xs space-y-2 pointer-events-auto">
+        <div class="font-bold text-slate-200 flex items-center justify-between border-b border-slate-800 pb-1.5">
+          <span>Legenda Form Geograficznych</span>
+          <i class="fa-solid fa-layer-group text-slate-400"></i>
+        </div>
+
+        <div class="grid grid-cols-1 gap-1.5 text-[11px]">
+          <div class="flex items-center space-x-2">
+            <span class="w-6 h-1.5 rounded-full bg-cyan-400 inline-block shadow-sm shadow-cyan-500/50"></span>
+            <span class="font-semibold text-cyan-300">Rzeka (Woda w ruchu)</span>
+            <span class="text-slate-400 text-[10px] ml-auto">Niebieski linia</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-3.5 h-3.5 rounded-full bg-blue-600 border border-white inline-block shadow-sm"></span>
+            <span class="font-semibold text-blue-300">Jezioro (Zbiornik wodny)</span>
+            <span class="text-slate-400 text-[10px] ml-auto">Kropla 💧</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-6 h-1 rounded-full border-b-2 border-dashed border-fuchsia-400 inline-block"></span>
+            <span class="font-semibold text-fuchsia-300">Kanał (Sztuczny)</span>
+            <span class="text-slate-400 text-[10px] ml-auto">Przerywana</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-3.5 h-3.5 rounded-full bg-emerald-500 border border-white inline-block shadow-sm"></span>
+            <span class="font-semibold text-emerald-300">Wyspa (Ląd na oceanie)</span>
+            <span class="text-slate-400 text-[10px] ml-auto">Zielony 🏝️</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-3.5 h-3.5 rounded-full bg-amber-500 border border-white inline-block shadow-sm"></span>
+            <span class="font-semibold text-amber-300">Półwysep (Cypel lądu)</span>
+            <span class="text-slate-400 text-[10px] ml-auto">Bursztyn ⛰️</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SELECTED FEATURE CARD DRAWER -->
+      <div id="info-drawer" class="hidden absolute left-4 bottom-5 z-20 max-w-sm w-11/12 bg-slate-900/95 backdrop-blur-md border border-cyan-500/40 p-4 rounded-2xl shadow-2xl transition-all animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div class="flex items-start justify-between">
+          <div class="flex items-center space-x-3">
+            <div id="drawer-icon" class="w-10 h-10 rounded-xl flex items-center justify-center text-lg font-bold shadow-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
+              🌊
+            </div>
+            <div>
+              <div class="flex items-center space-x-2">
+                <span id="drawer-code" class="text-[11px] font-mono-code font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Kod: A</span>
+                <span id="drawer-cat" class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-slate-800 text-cyan-400">RZEKA</span>
+              </div>
+              <h3 id="drawer-title" class="text-base sm:text-lg font-extrabold text-white mt-0.5 leading-snug">Amazonka</h3>
+            </div>
+          </div>
+          <button onclick="closeInfoDrawer()" class="text-slate-400 hover:text-white p-1">
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
+
+        <div class="mt-3 pt-2 border-t border-slate-800 text-xs space-y-1.5 text-slate-300">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Region / Kontynent:</span>
+            <span id="drawer-continent" class="font-semibold text-slate-200">Ameryka Południowa</span>
+          </div>
+          <p id="drawer-desc" class="text-slate-300 text-xs leading-relaxed pt-1 italic">
+            Opis położenia geograficznego...
+          </p>
+        </div>
+      </div>
+
+      <!-- QUIZ OVERLAY -->
+      <div id="quiz-panel" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 backdrop-blur-md border border-amber-500/50 p-4 rounded-2xl shadow-2xl max-w-md w-11/12 text-center">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span class="font-semibold text-amber-400 uppercase tracking-wider">Tryb Sprawdzianu</span>
+          <span>Wynik: <b id="quiz-score" class="text-amber-300 text-sm font-bold">0 / 0</b></span>
+        </div>
+
+        <!-- Quiz Sub-mode Selector -->
+        <div class="bg-slate-950 p-1 rounded-xl border border-slate-800 grid grid-cols-2 gap-1 text-[11px] mb-3">
+          <button id="qtype-find-btn" onclick="setQuizType('find')" class="py-1.5 px-2 rounded-lg font-semibold bg-amber-600 text-white transition">
+            <i class="fa-solid fa-location-dot mr-1"></i> Wskaż na mapie
+          </button>
+          <button id="qtype-write-btn" onclick="setQuizType('write')" class="py-1.5 px-2 rounded-lg font-semibold text-slate-400 hover:text-white transition">
+            <i class="fa-solid fa-keyboard mr-1"></i> Wpisz nazwę
+          </button>
+        </div>
+
+        <!-- Mode 1: Find on Map UI -->
+        <div id="quiz-find-ui">
+          <div class="text-xs text-slate-300">Wskaż na mapie obiekt fizycznogeograficzny:</div>
+          <div id="quiz-target-name" class="text-xl font-black text-amber-300 my-1">Amazonka</div>
+          <div id="quiz-target-hint" class="text-xs text-slate-400">Kategoria: Rzeka • Kontynent: Ameryka Południowa</div>
+        </div>
+
+        <!-- Mode 2: Write Name UI -->
+        <div id="quiz-write-ui" class="hidden space-y-2.5">
+          <div class="text-xs text-slate-300">Co to za obiekt wskazany na mapie?</div>
+          <div id="quiz-write-hint" class="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 py-1 px-2.5 rounded-lg inline-block">
+            Kategoria: Rzeka • Kontynent: Ameryka Południowa
+          </div>
+          
+          <form onsubmit="submitWrittenAnswer(event)" class="flex space-x-2 mt-1">
+            <input 
+              type="text" 
+              id="quiz-answer-input" 
+              autocomplete="off"
+              placeholder="Wpisz nazwę obiektu..." 
+              class="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+            />
+            <button type="submit" id="quiz-submit-btn" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl transition shadow-lg shadow-amber-600/20">
+              Sprawdź
+            </button>
+          </form>
+        </div>
+
+        <div id="quiz-feedback" class="mt-2.5 text-xs font-bold hidden py-1.5 px-3 rounded-lg"></div>
+
+        <!-- Post-Quiz Action Buttons (Shown at end of quiz) -->
+        <div id="quiz-end-actions" class="hidden mt-3 flex flex-wrap justify-center gap-2 text-xs">
+          <button id="retry-mistakes-btn" onclick="startMistakesQuiz()" class="hidden px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl shadow-lg shadow-rose-600/20 transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>Powtórz tylko błędy (<span id="session-mistakes-count">0</span>)</span>
+          </button>
+          <button onclick="startQuiz()" class="px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition">
+            Zagraj ponownie
+          </button>
+        </div>
+
+        <div id="quiz-active-actions" class="mt-3 flex justify-center space-x-2 text-xs">
+          <button onclick="skipQuiz()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition">Pomiń</button>
+          <button onclick="switchMode('explore')" class="px-3 py-1.5 bg-rose-900/50 hover:bg-rose-800 text-rose-200 border border-rose-700/50 rounded-lg transition">Zakończ Quiz</button>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- COMPLETE GEOGRAPHICAL DATABASE WITH REAL GEOGRAPHIC COORDINATES & POLYLINES -->
+  <script>
+    const geoDatabase = [
+      // ================= AMERYKA POŁUDNIOWA =================
+      { id: 'sa-w1', name: 'Barbados', code: 'A', category: 'wyspa', continent: 'Ameryka Południowa', lat: 13.19, lng: -59.54, desc: 'Wyspa w archipelagu Małych Antyli na Oceanie Atlantyckim.' },
+      { id: 'sa-w2', name: 'Trynidad', code: 'B', category: 'wyspa', continent: 'Ameryka Południowa', lat: 10.44, lng: -61.27, desc: 'Główna wyspa państwa Trynidad i Tobago u wybrzeży Wenezueli.' },
+      { id: 'sa-w3', name: 'Trynidad Południowy', code: 'C', category: 'wyspa', continent: 'Ameryka Południowa', lat: 10.05, lng: -61.40, desc: 'Wyspa położona bezpośrednio na południu wyspy Trynidad.' },
+      { id: 'sa-w4', name: 'Falklandy (Malwiny)', code: 'D', category: 'wyspa', continent: 'Ameryka Południowa', lat: -51.79, lng: -59.52, desc: 'Archipelag na południowym Oceanie Atlantyckim.' },
+      { id: 'sa-w5', name: 'Galapagos', code: 'E', category: 'wyspa', continent: 'Ameryka Południowa', lat: -0.82, lng: -90.96, desc: 'Wyspy Archipelagu Kolumba na Oceanie Spokojnym.' },
+      { id: 'sa-p1', name: 'Ziemia Ognista', code: 'F', category: 'polwysep', continent: 'Ameryka Południowa', lat: -54.00, lng: -69.00, desc: 'Archipelag i półwysep na południowym krańcu Ameryki Południowej.' },
+      { 
+        id: 'sa-r1', name: 'Magdalena', code: 'G', category: 'rzeka', continent: 'Ameryka Południowa', lat: 7.00, lng: -73.80,
+        path: [[2.0, -76.5], [4.5, -74.8], [7.5, -73.8], [11.1, -74.8]],
+        desc: 'Główna rzeka Kolumbii uchodząca do Morza Karaibskiego.' 
+      },
+      { 
+        id: 'sa-r2', name: 'Orinoko', code: 'H', category: 'rzeka', continent: 'Ameryka Południowa', lat: 7.50, lng: -65.00,
+        path: [[3.0, -64.0], [5.5, -67.5], [8.0, -67.0], [8.6, -61.7]],
+        desc: 'Wielka rzeka w północnej części Ameryki Południowej (Wenezuela).' 
+      },
+      { 
+        id: 'sa-r3', name: 'Amazonka', code: 'I', category: 'rzeka', continent: 'Ameryka Południowa', lat: -3.46, lng: -62.21,
+        path: [[-4.4, -73.4], [-3.1, -60.0], [-1.8, -54.7], [-0.1, -49.0]],
+        desc: 'Największa rzeka świata pod względem przepływu wody i powierzchni dorzecza.' 
+      },
+      { 
+        id: 'sa-r4', name: 'Sao Francisco', code: 'J', category: 'rzeka', continent: 'Ameryka Południowa', lat: -12.00, lng: -43.00,
+        path: [[-20.0, -46.5], [-14.0, -43.5], [-9.3, -40.5], [-10.8, -36.4]],
+        desc: 'Wielka rzeka we wschodniej Brazylii uchodząca do Oceanu Atlantyckiego.' 
+      },
+      { 
+        id: 'sa-r5', name: 'Parana', code: 'K', category: 'rzeka', continent: 'Ameryka Południowa', lat: -27.00, lng: -58.50,
+        path: [[-18.0, -50.0], [-24.0, -54.3], [-27.4, -58.8], [-34.0, -58.4]],
+        desc: 'Rzeka w Ameryce Południowej płynąca przez Brazylię, Paragwaj i Argentynę.' 
+      },
+      { 
+        id: 'sa-r6', name: 'Urugwaj', code: 'L', category: 'rzeka', continent: 'Ameryka Południowa', lat: -31.50, lng: -57.50,
+        path: [[-28.0, -50.0], [-27.2, -53.8], [-31.5, -57.5], [-34.0, -58.3]],
+        desc: 'Rzeka stanowiąca granicę między Argentyną, Brazylią i Urugwajem.' 
+      },
+      { 
+        id: 'sa-r7', name: 'Kolorado (Patagonia)', code: 'M', category: 'rzeka', continent: 'Ameryka Południowa', lat: -38.80, lng: -64.00,
+        path: [[-36.0, -70.0], [-37.5, -67.0], [-39.8, -62.1]],
+        desc: 'Rzeka w Argentyńskiej Patagonii (Rio Colorado).' 
+      },
+      { id: 'sa-j1', name: 'Maracaibo', code: 'N', category: 'jezioro', continent: 'Ameryka Południowa', lat: 9.80, lng: -71.56, desc: 'Duży zbiornik wodny/jezioro przybrzeżne w północnej Wenezueli.' },
+      { id: 'sa-j2', name: 'Titicaca', code: 'O', category: 'jezioro', continent: 'Ameryka Południowa', lat: -15.92, lng: -69.33, desc: 'Najwyżej położone żeglowne jezioro świata na granicy Peru i Boliwii.' },
+      { id: 'sa-j3', name: 'Poopo', code: 'P', category: 'jezioro', continent: 'Ameryka Południowa', lat: -18.77, lng: -67.02, desc: 'Bezodpływowe wysychające jezioro w Boliwii na płaskowyżu Altiplano.' },
+
+      // ================= AMERYKA PÓŁNOCNA =================
+      { id: 'na-w1', name: 'Banksa', code: '1', category: 'wyspa', continent: 'Ameryka Północna', lat: 73.00, lng: -121.50, desc: 'Wyspa w Archipelagu Arktycznym Kanady.' },
+      { id: 'na-w2', name: 'Wiktorii', code: '2', category: 'wyspa', continent: 'Ameryka Północna', lat: 71.00, lng: -110.00, desc: 'Druga pod względem powierzchni wyspa Kanady.' },
+      { id: 'na-w3', name: 'Ks. Walii', code: '3', category: 'wyspa', continent: 'Ameryka Północna', lat: 72.00, lng: -99.00, desc: 'Wyspa Księcia Walii w kanadyjskiej Arktyce.' },
+      { id: 'na-w4', name: 'Devon', code: '4', category: 'wyspa', continent: 'Ameryka Północna', lat: 75.00, lng: -86.00, desc: 'Największa bezludna wyspa na Ziemi.' },
+      { id: 'na-w5', name: 'Ellesmere\'a', code: '5', category: 'wyspa', continent: 'Ameryka Północna', lat: 79.80, lng: -78.00, desc: 'Najdalej na północ wysunięta wyspa Kanady.' },
+      { id: 'na-w6', name: 'Somerset', code: '6', category: 'wyspa', continent: 'Ameryka Północna', lat: 73.25, lng: -93.50, desc: 'Wyspa w Archipelagu Arktycznym Kanady.' },
+      { id: 'na-w7', name: 'Ziemia Baffina', code: '7', category: 'wyspa', continent: 'Ameryka Północna', lat: 69.00, lng: -72.00, desc: 'Największa wyspa Kanady i piąta na świecie.' },
+      { id: 'na-w8', name: 'Southampton', code: '8', category: 'wyspa', continent: 'Ameryka Północna', lat: 64.50, lng: -84.50, desc: 'Duża wyspa u wejścia do Zatoki Hudsona.' },
+      { id: 'na-w9', name: 'Grenlandia', code: '9', category: 'wyspa', continent: 'Ameryka Północna', lat: 72.00, lng: -40.00, desc: 'Największa wyspa świata na Oceanie Arktycznym i Atlantyckim.' },
+      { id: 'na-w10', name: 'Nowa Funlandia', code: '10', category: 'wyspa', continent: 'Ameryka Północna', lat: 48.50, lng: -56.00, desc: 'Wyspa u wschodnich wybrzeży Kanady.' },
+      { id: 'na-w11', name: 'Archipelag Aleksandra', code: '11', category: 'wyspa', continent: 'Ameryka Północna', lat: 56.50, lng: -134.00, desc: 'Gęsty archipelag wysp przy wybrzeżu południowo-wschodniej Alaski.' },
+      { id: 'na-w12', name: 'Vancouver', code: '12', category: 'wyspa', continent: 'Ameryka Północna', lat: 49.60, lng: -125.50, desc: 'Duża wyspa na Pacyfiku w Kolumbii Brytyjskiej (Kanada).' },
+      { id: 'na-w13', name: 'Bahamy', code: '13', category: 'wyspa', continent: 'Ameryka Północna', lat: 24.25, lng: -76.00, desc: 'Archipelag wysp koralowych na Oceanie Atlantyckim.' },
+      { id: 'na-w14', name: 'Bermudy', code: '14', category: 'wyspa', continent: 'Ameryka Północna', lat: 32.30, lng: -64.75, desc: 'Brytyjskie terytorium zamorskie na Oceanie Atlantyckim.' },
+      { id: 'na-w15a', name: 'Wielkie Antyle (Kuba)', code: '15', category: 'wyspa', continent: 'Ameryka Północna', lat: 21.50, lng: -79.00, desc: 'Największa wyspa w archipelagu Wielkich Antyli.' },
+      { id: 'na-w15b', name: 'Wielkie Antyle (Haiti)', code: '15', category: 'wyspa', continent: 'Ameryka Północna', lat: 19.00, lng: -72.50, desc: 'Wyspa Hispaniola podzielona między Haiti i Dominikanę.' },
+      { id: 'na-w15c', name: 'Wielkie Antyle (Jamajka)', code: '15', category: 'wyspa', continent: 'Ameryka Północna', lat: 18.15, lng: -77.30, desc: 'Wyspa na Morzu Karaibskim.' },
+      { id: 'na-w15d', name: 'Wielkie Antyle (Portoryko)', code: '15', category: 'wyspa', continent: 'Ameryka Północna', lat: 18.22, lng: -66.50, desc: 'Wyspa we wschodniej części Wielkich Antyli.' },
+      { id: 'na-w16a', name: 'Małe Antyle (Gwadelupa)', code: '16', category: 'wyspa', continent: 'Ameryka Północna', lat: 16.25, lng: -61.58, desc: 'Wyspa karaibska w łuku Małych Antyli.' },
+      { id: 'na-w16b', name: 'Małe Antyle (Martynika)', code: '16', category: 'wyspa', continent: 'Ameryka Północna', lat: 14.66, lng: -61.02, desc: 'Wulkaniczna wyspa w archipelagu Małych Antyli.' },
+      { id: 'na-p17', name: 'Alaska', code: '17', category: 'polwysep', continent: 'Ameryka Północna', lat: 61.00, lng: -152.00, desc: 'Wielki półwysep w północno-west Ameryki Północnej.' },
+      { id: 'na-p18', name: 'Labrador', code: '18', category: 'polwysep', continent: 'Ameryka Północna', lat: 54.00, lng: -62.00, desc: 'Wielki półwysep we wschodniej Kanadzie.' },
+      { id: 'na-p19', name: 'Kalifornijski', code: '19', category: 'polwysep', continent: 'Ameryka Północna', lat: 26.00, lng: -112.00, desc: 'Długi wąski półwysep w zachodnim Meksyku.' },
+      { id: 'na-p20', name: 'Floryda', code: '20', category: 'polwysep', continent: 'Ameryka Północna', lat: 28.00, lng: -81.50, desc: 'Półwysep w południowo-wschodniej części USA.' },
+      { id: 'na-p22', name: 'Jukatan', code: '22', category: 'polwysep', continent: 'Ameryka Północna', lat: 19.50, lng: -89.00, desc: 'Półwysep oddzielający Zatoka Meksykańską od Morza Karaibskiego.' },
+      { 
+        id: 'na-r23', name: 'Jukon', code: '23', category: 'rzeka', continent: 'Ameryka Północna', lat: 63.00, lng: -150.00,
+        path: [[60.2, -134.6], [64.0, -139.4], [64.7, -156.8], [62.5, -164.8]],
+        desc: 'Wielka rzeka płynąca przez Kanadę i Alaskę do Morza Beringa.' 
+      },
+      { 
+        id: 'na-r24', name: 'Mackenzie', code: '24', category: 'rzeka', continent: 'Ameryka Północna', lat: 65.00, lng: -125.00,
+        path: [[61.3, -117.0], [65.2, -126.8], [69.0, -134.9]],
+        desc: 'Najdłuższa rzeka Kanady uchodząca do Morza Beauforta.' 
+      },
+      { 
+        id: 'na-r25', name: 'Saskatchewan', code: '25', category: 'rzeka', continent: 'Ameryka Północna', lat: 53.00, lng: -105.00,
+        path: [[52.2, -118.0], [53.2, -105.0], [53.9, -99.2]],
+        desc: 'Główna rzeka w środkowych preriach Kanady.' 
+      },
+      { 
+        id: 'na-r26', name: 'Nelson', code: '26', category: 'rzeka', continent: 'Ameryka Północna', lat: 56.50, lng: -94.00,
+        path: [[53.9, -98.0], [56.7, -93.0]],
+        desc: 'Rzeka wypływająca z jeziora Winnipeg do Zatoki Hudsona.' 
+      },
+      { 
+        id: 'na-r27', name: 'Św. Wawrzyńca', code: '27', category: 'rzeka', continent: 'Ameryka Północna', lat: 46.00, lng: -73.00,
+        path: [[44.1, -76.4], [45.5, -73.5], [49.0, -64.5]],
+        desc: 'Rzeka stanowiąca odpływ z Wielkich Jezior do Oceanu Atlantyckiego.' 
+      },
+      { 
+        id: 'na-r28', name: 'Kolumbia', code: '28', category: 'rzeka', continent: 'Ameryka Północna', lat: 46.00, lng: -119.00,
+        path: [[50.2, -115.9], [48.0, -119.0], [46.2, -124.0]],
+        desc: 'Rzeka w północno-zachodniej części Ameryki Północnej uchodząca do Pacyfiku.' 
+      },
+      { 
+        id: 'na-r29', name: 'Kolorado (USA)', code: '29', category: 'rzeka', continent: 'Ameryka Północna', lat: 36.00, lng: -112.00,
+        path: [[40.4, -105.8], [36.0, -112.1], [31.8, -114.8]],
+        desc: 'Rzeka w południowo-zachodnich USA (wyżłobiła Wielki Kanion).' 
+      },
+      { 
+        id: 'na-r30', name: 'Rio Grande', code: '30', category: 'rzeka', continent: 'Ameryka Północna', lat: 29.00, lng: -103.00,
+        path: [[37.8, -107.5], [31.7, -106.4], [25.9, -97.1]],
+        desc: 'Rzeka stanowiąca naturalną granicę między USA a Meksykiem.' 
+      },
+      { 
+        id: 'na-r31', name: 'Missisipi', code: '31', category: 'rzeka', continent: 'Ameryka Północna', lat: 35.00, lng: -90.00,
+        path: [[47.2, -95.2], [38.8, -90.2], [29.1, -89.2]],
+        desc: 'Główna rzeka Ameryki Północnej uchodząca potężną deltą do Zatoki Meksykańskiej.' 
+      },
+      { 
+        id: 'na-r32', name: 'Missouri', code: '32', category: 'rzeka', continent: 'Ameryka Północna', lat: 42.00, lng: -100.00,
+        path: [[45.9, -111.5], [47.5, -101.0], [38.8, -90.1]],
+        desc: 'Najdłuższy dopływ Missisipi.' 
+      },
+      { id: 'na-j33', name: 'Niedźwiedzie', code: '33', category: 'jezioro', continent: 'Ameryka Północna', lat: 66.00, lng: -121.00, desc: 'Wielkie Jezioro Niedźwiedzie w północno-zachodniej Kanadzie.' },
+      { id: 'na-j34', name: 'Niewolnicze', code: '34', category: 'jezioro', continent: 'Ameryka Północna', lat: 61.50, lng: -114.00, desc: 'Wielkie Jezioro Niewolnicze – najgłębsze jezioro w Ameryce Północnej.' },
+      { id: 'na-j35', name: 'Słone', code: '35', category: 'jezioro', continent: 'Ameryka Północna', lat: 41.15, lng: -112.50, desc: 'Wielkie Jezioro Słone bezodpływowe w stanie Utah.' },
+      { id: 'na-j36', name: 'Górne', code: '36', category: 'jezioro', continent: 'Ameryka Północna', lat: 47.70, lng: -87.50, desc: 'Największe ze słynnego kompleksu Wielkich Jezior.' },
+      { id: 'na-j37', name: 'Michigan', code: '37', category: 'jezioro', continent: 'Ameryka Północna', lat: 44.00, lng: -87.00, desc: 'Jedyne z Wielkich Jezior leżące całkowicie w USA.' },
+      { id: 'na-j38', name: 'Huron', code: '38', category: 'jezioro', continent: 'Ameryka Północna', lat: 45.00, lng: -82.50, desc: 'Drugie co do powierzchni z Wielkich Jezior.' },
+      { id: 'na-j39', name: 'Erie', code: '39', category: 'jezioro', continent: 'Ameryka Północna', lat: 42.20, lng: -81.20, desc: 'Jezioro połączone z Ontario poprzez rzekę i wodospad Niagara.' },
+      { id: 'na-j40', name: 'Ontario', code: '40', category: 'jezioro', continent: 'Ameryka Północna', lat: 43.70, lng: -77.80, desc: 'Najmniejsze i najbardziej na wschód wysunięte z Wielkich Jezior.' },
+      { id: 'na-j41', name: 'Winnipeg', code: '41', category: 'jezioro', continent: 'Ameryka Północna', lat: 52.10, lng: -97.10, desc: 'Duże jezioro w południowej Kanadzie.' },
+      { 
+        id: 'na-k42', name: 'Kanał Panamski', code: '42', category: 'kanal', continent: 'Ameryka Północna', lat: 9.08, lng: -79.68,
+        path: [[8.95, -79.55], [9.30, -79.92]],
+        desc: 'Sztuczny kanał wodny łączący Ocean Atlantycki z Oceanem Spokojnym.' 
+      },
+
+      // ================= AFRYKA =================
+      { id: 'af-w1', name: 'Kanaryjskie', code: '1', category: 'wyspa', continent: 'Afryka', lat: 28.29, lng: -16.62, desc: 'Archipelag wysp wulkanicznych na Oceanie Atlantyckim.' },
+      { id: 'af-w2', name: 'Książęca', code: '2', category: 'wyspa', continent: 'Afryka', lat: 1.61, lng: 7.40, desc: 'Wyspa w Zatoce Gwinejskiej (Wyspy Św. Tomasza i Książęca).' },
+      { id: 'af-w3', name: 'Św. Tomasza', code: '3', category: 'wyspa', continent: 'Afryka', lat: 0.33, lng: 6.73, desc: 'Wyspa na Atlantyku tuż przy równiku.' },
+      { id: 'af-w4', name: 'Madagaskar', code: '4', category: 'wyspa', continent: 'Afryka', lat: -18.76, lng: 46.86, desc: 'Czwarta pod względem wielkości wyspa świata na Oceanie Indyjskim.' },
+      { id: 'af-w5', name: 'Komory', code: '5', category: 'wyspa', continent: 'Afryka', lat: -11.87, lng: 43.37, desc: 'Wulkaniczny archipelag wysp w Kanał Mozambickim.' },
+      { id: 'af-w6', name: 'Sokotra', code: '6', category: 'wyspa', continent: 'Afryka', lat: 12.46, lng: 53.82, desc: 'Wyspa słynąca z unikalnej flory przy Rogu Afryki.' },
+      { id: 'af-p7', name: 'Somalijski', code: '7', category: 'polwysep', continent: 'Afryka', lat: 8.00, lng: 48.00, desc: 'Wielki półwysep nazywany Rogiem Afryki.' },
+      { 
+        id: 'af-r8', name: 'Senegal', code: '8', category: 'rzeka', continent: 'Afryka', lat: 14.50, lng: -14.00,
+        path: [[11.5, -12.2], [14.0, -11.0], [16.0, -16.5]],
+        desc: 'Rzeka w Afryce Zachodniej tworząca granicę Senegalu i Mauretanii.' 
+      },
+      { 
+        id: 'af-r9', name: 'Niger', code: '9', category: 'rzeka', continent: 'Afryka', lat: 13.00, lng: 2.00,
+        path: [[9.1, -10.7], [17.0, -3.0], [13.5, 2.5], [4.5, 6.0]],
+        desc: 'Trzecia najdłuższa rzeka Afryki zataczająca wielki łuk na pustyni.' 
+      },
+      { 
+        id: 'af-r10', name: 'Kongo', code: '10', category: 'rzeka', continent: 'Afryka', lat: -1.00, lng: 20.00,
+        path: [[-11.5, 26.5], [0.5, 25.2], [2.0, 22.5], [-4.3, 15.3], [-6.0, 12.4]],
+        desc: 'Najgłębsza i druga pod względem przepływu rzeka świata.' 
+      },
+      { 
+        id: 'af-r11', name: 'Okawango', code: '11', category: 'rzeka', continent: 'Afryka', lat: -19.00, lng: 22.50,
+        path: [[-12.5, 16.0], [-18.0, 21.5], [-19.5, 23.0]],
+        desc: 'Rzeka kończąca się potężną śródlądową deltą na pustyni Kalahari.' 
+      },
+      { 
+        id: 'af-r12', name: 'Oranje', code: '12', category: 'rzeka', continent: 'Afryka', lat: -29.00, lng: 20.00,
+        path: [[-29.0, 29.5], [-30.0, 25.0], [-28.6, 16.5]],
+        desc: 'Najdłuższa rzeka Republiki Południowej Afryki.' 
+      },
+      { 
+        id: 'af-r13', name: 'Limpopo', code: '13', category: 'rzeka', continent: 'Afryka', lat: -23.00, lng: 31.00,
+        path: [[-26.0, 28.0], [-22.2, 29.0], [-25.0, 33.5]],
+        desc: 'Rzeka w Południowej Afryce uchodząca do Oceanu Indyjskiego.' 
+      },
+      { 
+        id: 'af-r14', name: 'Zambezi', code: '14', category: 'rzeka', continent: 'Afryka', lat: -15.00, lng: 28.00,
+        path: [[-11.5, 24.0], [-17.9, 25.8], [-15.6, 30.0], [-18.8, 36.3]],
+        desc: 'Rzeka ze słynnymi Wodospadami Wiktorii.' 
+      },
+      { 
+        id: 'af-r15', name: 'Nil', code: '15', category: 'rzeka', continent: 'Afryka', lat: 18.00, lng: 33.00,
+        path: [[-2.5, 33.0], [2.0, 31.5], [15.6, 32.5], [24.0, 32.8], [31.0, 30.5]],
+        desc: 'Najdłuższa rzeka Afryki (i jedna z najdłuższych na Ziemi).' 
+      },
+      { id: 'af-j16', name: 'Zb. Wolta', code: '16', category: 'jezioro', continent: 'Afryka', lat: 6.50, lng: -0.05, desc: 'Największe pod względem powierzchni sztuczne jezioro świata (Ghana).' },
+      { id: 'af-j17', name: 'Zb. Nasera', code: '17', category: 'jezioro', continent: 'Afryka', lat: 22.40, lng: 32.80, desc: 'Wielki zbiornik zaporowy na Nilu w Egipcie i Sudanie.' },
+      { id: 'af-j18', name: 'Czad', code: '18', category: 'jezioro', continent: 'Afryka', lat: 13.00, lng: 14.20, desc: 'Bezodpływowe płytkie jezioro w kotlinie Czadu.' },
+      { id: 'af-j19', name: 'Wiktorii', code: '19', category: 'jezioro', continent: 'Afryka', lat: -1.00, lng: 33.00, desc: 'Największe jezioro Afryki i główne źródło Nilu.' },
+      { id: 'af-j20', name: 'Turkana (Rudolfa)', code: '20', category: 'jezioro', continent: 'Afryka', lat: 3.50, lng: 36.00, desc: 'Słone jezioro tektoniczne w Wielkim Rowie Afrykańskim.' },
+      { id: 'af-j21', name: 'Kiwu', code: '21', category: 'jezioro', continent: 'Afryka', lat: -2.00, lng: 29.20, desc: 'Jezioro w Wielkich Rowach na granicy Rwandy i DR Konga.' },
+      { id: 'af-j22', name: 'Tanganika', code: '22', category: 'jezioro', continent: 'Afryka', lat: -6.00, lng: 29.50, desc: 'Najdłuższe i drugie po Bajkale najgłębsze jezioro świata.' },
+      { id: 'af-j23', name: 'Malawi (Niasa)', code: '23', category: 'jezioro', continent: 'Afryka', lat: -12.20, lng: 34.60, desc: 'Tektoniczne jezioro obfitujące w endemiczne ryby.' },
+      { id: 'af-j24', name: 'Zb. Kariba', code: '24', category: 'jezioro', continent: 'Afryka', lat: -16.80, lng: 27.50, desc: 'Ogromny zbiornik zaporowy na rzece Zambezi.' },
+      { id: 'af-j25', name: 'Mweru', code: '25', category: 'jezioro', continent: 'Afryka', lat: -9.00, lng: 28.75, desc: 'Jezioro słodkowodne na granicy Zambii i DR Konga.' },
+      { 
+        id: 'af-k26', name: 'Kanał Sueski', code: '26', category: 'kanal', continent: 'Afryka', lat: 30.50, lng: 32.34,
+        path: [[29.93, 32.55], [31.26, 32.30]],
+        desc: 'Strategiczny kanał łączący Morze Śródziemne z Morzem Czerwonym.' 
+      },
+
+      // ================= AZJA =================
+      { id: 'as-w1', name: 'Ziemia Północna (Bolszewik)', code: '1', category: 'wyspa', continent: 'Azja', lat: 78.60, lng: 101.60, desc: 'Wyspa w archipelagu Ziemi Północnej w arktycznej Rosji.' },
+      { id: 'as-w2', name: 'Rew. Październikowej', code: '2', category: 'wyspa', continent: 'Azja', lat: 79.50, lng: 97.50, desc: 'Największa wyspa Ziemi Północnej.' },
+      { id: 'as-w3', name: 'Nowosyberyjskie', code: '3', category: 'wyspa', continent: 'Azja', lat: 75.00, lng: 142.00, desc: 'Archipelag wysp arktycznych w Rosji.' },
+      { id: 'as-w4', name: 'Wrangla', code: '4', category: 'wyspa', continent: 'Azja', lat: 71.20, lng: -179.40, desc: 'Wyspa arktyczna wpisana na listę dziedzictwa UNESCO.' },
+      { id: 'as-w5', name: 'Sachalin', code: '5', category: 'wyspa', continent: 'Azja', lat: 51.00, lng: 143.00, desc: 'Wielka wyspa we wschodniej Rosji przy brzegach Pacyfiku.' },
+      { id: 'as-w6', name: 'Kuryle', code: '6', category: 'wyspa', continent: 'Azja', lat: 46.50, lng: 151.50, desc: 'Łuk wysp wulkanicznych między Kamczatką a Japonią.' },
+      { id: 'as-w7', name: 'Hokkaido', code: '7', category: 'wyspa', continent: 'Azja', lat: 43.00, lng: 142.00, desc: 'Północna główna wyspa Archipelagu Japońskiego.' },
+      { id: 'as-w8', name: 'Honsiu', code: '8', category: 'wyspa', continent: 'Azja', lat: 36.00, lng: 138.00, desc: 'Największa wyspa Japonii ze stolicą w Tokio.' },
+      { id: 'as-w9', name: 'Kiusiu', code: '9', category: 'wyspa', continent: 'Azja', lat: 32.50, lng: 130.80, desc: 'Południowa wyspa spośród 4 głównych wysp Japonii.' },
+      { id: 'as-w10', name: 'Sikoku', code: '10', category: 'wyspa', continent: 'Azja', lat: 33.75, lng: 133.50, desc: 'Najmniejsza z czterech głównych wysp Japonii.' },
+      { id: 'as-w11', name: 'Tajwan', code: '11', category: 'wyspa', continent: 'Azja', lat: 23.70, lng: 121.00, desc: 'Wyspa w Azji Wschodniej w Cieśninie Tajwańskiej.' },
+      { id: 'as-w12', name: 'Hajnan', code: '12', category: 'wyspa', continent: 'Azja', lat: 19.20, lng: 109.70, desc: 'Chińska wyspa w północnej części Morza Południowochińskiego.' },
+      { id: 'as-w13', name: 'Riukiu', code: '13', category: 'wyspa', continent: 'Azja', lat: 26.50, lng: 128.00, desc: 'Japoński archipelag wysp ciągnący się do Tajwanu.' },
+      { id: 'as-w14', name: 'Filipiny (Luzon)', code: '14', category: 'wyspa', continent: 'Azja', lat: 16.00, lng: 121.00, desc: 'Największa północna wyspa Archipelagu Filipińskiego.' },
+      { id: 'as-w15', name: 'Filipiny (Mindanao)', code: '15', category: 'wyspa', continent: 'Azja', lat: 7.50, lng: 124.50, desc: 'Południowa wielka wyspa Filipin.' },
+      { id: 'as-w17', name: 'Cejlon (Sri Lanka)', code: '17', category: 'wyspa', continent: 'Azja', lat: 7.50, lng: 80.70, desc: 'Wyspa na Oceanie Indyjskim na południe od Indii.' },
+      { id: 'as-w18', name: 'Lakkadiwy', code: '18', category: 'wyspa', continent: 'Azja', lat: 10.50, lng: 72.60, desc: 'Wyspy koralowe u zachodnich brzegów Indii.' },
+      { id: 'as-w19', name: 'Andamany', code: '19', category: 'wyspa', continent: 'Azja', lat: 12.50, lng: 92.80, desc: 'Archipelag wysp indyjskich w Zatoce Bengalskiej.' },
+      { id: 'as-w20', name: 'Nikobary', code: '20', category: 'wyspa', continent: 'Azja', lat: 7.00, lng: 93.80, desc: 'Archipelag w Oceanie Indyjskim na południe od Andamanów.' },
+      { id: 'as-w21', name: 'Sumatra', code: '21', category: 'wyspa', continent: 'Azja', lat: -0.50, lng: 101.50, desc: 'Wielka wyspa Indonezji w archipelagu Sundajskim.' },
+      { id: 'as-w22', name: 'Jawa', code: '22', category: 'wyspa', continent: 'Azja', lat: -7.50, lng: 110.00, desc: 'Najbardziej zaludniona wyspa świata (Dżakarta).' },
+      { id: 'as-w23', name: 'Borneo', code: '23', category: 'wyspa', continent: 'Azja', lat: 1.00, lng: 114.00, desc: 'Trzecia pod względem wielkości wyspa świata.' },
+      { id: 'as-w24', name: 'Celebes (Sulawesi)', code: '24', category: 'wyspa', continent: 'Azja', lat: -2.00, lng: 121.00, desc: 'Wyspa indonezyjska o charakterystycznym ramienistym kształcie.' },
+      { id: 'as-w25', name: 'Małe Wyspy Sundajskie', code: '25', category: 'wyspa', continent: 'Azja', lat: -8.60, lng: 118.00, desc: 'Łańcuch wysp od Bali po Timor.' },
+      { id: 'as-p26', name: 'Jamał', code: '26', category: 'polwysep', continent: 'Azja', lat: 70.50, lng: 70.00, desc: 'Półwysep w Syberii Zachodniej nad Morzem Karskim.' },
+      { id: 'as-p27', name: 'Gydański', code: '27', category: 'polwysep', continent: 'Azja', lat: 71.00, lng: 78.00, desc: 'Półwysep w arktycznej Rosji między Zatoką Obu a Jenisejem.' },
+      { id: 'as-p28', name: 'Tajmyr', code: '28', category: 'polwysep', continent: 'Azja', lat: 75.00, lng: 100.00, desc: 'Najbardziej na północ wysunięty półwysep Azji.' },
+      { id: 'as-p29', name: 'Czukocki', code: '29', category: 'polwysep', continent: 'Azja', lat: 66.00, lng: -174.00, desc: 'Półwysep na północno-wschodnim skraju Azji przy Cieśninie Beringa.' },
+      { id: 'as-p30', name: 'Kamczatka', code: '30', category: 'polwysep', continent: 'Azja', lat: 56.00, lng: 160.00, desc: 'Wielki półwysep wulkaniczny we wschodniej Rosji.' },
+      { id: 'as-p31', name: 'Koreański', code: '31', category: 'polwysep', continent: 'Azja', lat: 37.50, lng: 127.50, desc: 'Półwysep we wschodniej Azji (Korea Północna i Południowa).' },
+      { id: 'as-p32', name: 'Malajski', code: '32', category: 'polwysep', continent: 'Azja', lat: 4.50, lng: 102.00, desc: 'Długi wąski półwysep stanowiący południowy skraj Azji.' },
+      { id: 'as-p33', name: 'Indyjski', code: '33', category: 'polwysep', continent: 'Azja', lat: 18.00, lng: 78.00, desc: 'Wielki subkontynent i półwysep w Azji Południowej.' },
+      { id: 'as-p34', name: 'Kathijawar', code: '34', category: 'polwysep', continent: 'Azja', lat: 22.00, lng: 70.50, desc: 'Półwysep w zachodnich Indiach nad Morzem Arabskim.' },
+      { id: 'as-p35', name: 'Arabski', code: '35', category: 'polwysep', continent: 'Azja', lat: 23.00, lng: 47.00, desc: 'Największy półwysep na Ziemi (pustynie i ropa).' },
+      { id: 'as-p36', name: 'Azja Mniejsza', code: '36', category: 'polwysep', continent: 'Azja', lat: 39.00, lng: 32.00, desc: 'Półwysep w zachodniej Azji (Terytorium Turcji).' },
+      { 
+        id: 'as-r37', name: 'Ob z Irtyszem', code: '37', category: 'rzeka', continent: 'Azja', lat: 60.00, lng: 70.00,
+        path: [[47.9, 85.2], [54.9, 73.3], [61.0, 69.0], [66.5, 72.0]],
+        desc: 'Potężny system rzeczny w Syberii Zachodniej.' 
+      },
+      { 
+        id: 'as-r38', name: 'Jenisej z Angarą', code: '38', category: 'rzeka', continent: 'Azja', lat: 62.00, lng: 90.00,
+        path: [[51.7, 94.4], [56.0, 93.0], [61.5, 90.2], [71.5, 83.0]],
+        desc: 'Rzeka o największym przepływie wodnym w Syberii.' 
+      },
+      { 
+        id: 'as-r39', name: 'Lena', code: '39', category: 'rzeka', continent: 'Azja', lat: 62.00, lng: 126.00,
+        path: [[53.0, 108.0], [62.0, 129.7], [72.0, 126.8]],
+        desc: 'Rzeka we wschodniej Syberii tworząca wielką deltę przy ujściu.' 
+      },
+      { 
+        id: 'as-r40', name: 'Indygyrka', code: '40', category: 'rzeka', continent: 'Azja', lat: 68.00, lng: 147.00,
+        path: [[63.0, 143.0], [68.0, 146.0], [71.5, 150.0]],
+        desc: 'Rzeka w Jakucji uchodząca do Morza Wschodniosyberyjskiego.' 
+      },
+      { 
+        id: 'as-r41', name: 'Kołyma', code: '41', category: 'rzeka', continent: 'Azja', lat: 65.00, lng: 155.00,
+        path: [[62.0, 150.0], [65.5, 153.0], [69.5, 161.0]],
+        desc: 'Rzeka na dalekim wschodzie Rosji.' 
+      },
+      { 
+        id: 'as-r42', name: 'Amu-daria', code: '42', category: 'rzeka', continent: 'Azja', lat: 40.00, lng: 63.00,
+        path: [[37.1, 71.5], [41.0, 62.0], [43.5, 59.0]],
+        desc: 'Rzeka w Azji Środkowej zasilająca dawniej Jezioro Aralskie.' 
+      },
+      { 
+        id: 'as-r43', name: 'Syr-daria', code: '43', category: 'rzeka', continent: 'Azja', lat: 44.00, lng: 67.00,
+        path: [[40.9, 71.8], [44.5, 67.0], [46.1, 61.0]],
+        desc: 'Rzeka w Azji Środkowej płynąca przez Kazachstan i Uzbekistan.' 
+      },
+      { 
+        id: 'as-r44', name: 'Amur', code: '44', category: 'rzeka', continent: 'Azja', lat: 50.00, lng: 127.00,
+        path: [[53.3, 121.5], [50.2, 127.5], [48.4, 134.8], [52.9, 141.0]],
+        desc: 'Rzeka stanowiąca granicę między Rosją a Chinami.' 
+      },
+      { 
+        id: 'as-r45', name: 'Eufrat', code: '45', category: 'rzeka', continent: 'Azja', lat: 34.00, lng: 41.00,
+        path: [[39.8, 41.3], [36.0, 38.0], [31.0, 47.4]],
+        desc: 'Najdłuższa rzeka Bliskiego Wschodu płynąca przez Mezopotamię.' 
+      },
+      { 
+        id: 'as-r46', name: 'Tygrys', code: '46', category: 'rzeka', continent: 'Azja', lat: 35.00, lng: 43.00,
+        path: [[38.4, 39.2], [36.3, 43.1], [31.0, 47.4]],
+        desc: 'Rzeka w Mezopotamii łącząca się z Eufratem w Szatt al-Arab.' 
+      },
+      { 
+        id: 'as-r47', name: 'Indus', code: '47', category: 'rzeka', continent: 'Azja', lat: 28.00, lng: 70.00,
+        path: [[31.2, 81.8], [34.0, 72.5], [24.0, 67.5]],
+        desc: 'Główna rzeka Pakistanu zasilająca rolnictwo w dorzeczu.' 
+      },
+      { 
+        id: 'as-r48', name: 'Ganges z Brahmaputrą', code: '48', category: 'rzeka', continent: 'Azja', lat: 25.00, lng: 85.00,
+        path: [[30.9, 78.9], [25.4, 85.0], [23.0, 89.8]],
+        desc: 'Święta rzeka w Indiach uchodząca z Brahmaputrą w Zatoce Bengalskiej.' 
+      },
+      { 
+        id: 'as-r49', name: 'Irawadi', code: '49', category: 'rzeka', continent: 'Azja', lat: 20.00, lng: 95.00,
+        path: [[25.8, 97.4], [21.9, 96.0], [15.8, 95.2]],
+        desc: 'Najważniejsza rzeka Mjanmy (Birmy).' 
+      },
+      { 
+        id: 'as-r50', name: 'Saluin', code: '50', category: 'rzeka', continent: 'Azja', lat: 22.00, lng: 98.00,
+        path: [[31.8, 91.5], [23.5, 98.6], [16.5, 97.6]],
+        desc: 'Dzika rzeka płynąca z Wyżyny Tybetańskiej do Morza Andamańskiego.' 
+      },
+      { 
+        id: 'as-r51', name: 'Mekong', code: '51', category: 'rzeka', continent: 'Azja', lat: 15.00, lng: 105.00,
+        path: [[33.0, 94.0], [20.0, 100.5], [11.5, 105.0], [9.5, 106.3]],
+        desc: 'Najdłuższa rzeka Półwyspu Indochińskiego.' 
+      },
+      { 
+        id: 'as-r52', name: 'Czerwona', code: '52', category: 'rzeka', continent: 'Azja', lat: 21.00, lng: 105.00,
+        path: [[25.5, 100.3], [21.0, 105.8]],
+        desc: 'Rzeka w Chinach i Wietnamie przepływająca przez Hanoi.' 
+      },
+      { 
+        id: 'as-r53', name: 'Jangcy', code: '53', category: 'rzeka', continent: 'Azja', lat: 30.00, lng: 112.00,
+        path: [[33.5, 91.1], [28.0, 104.0], [30.5, 114.3], [31.2, 121.5]],
+        desc: 'Najdłuższa rzeka Azji i trzecia na świecie (Chiny).' 
+      },
+      { 
+        id: 'as-r54', name: 'Huang-ho', code: '54', category: 'rzeka', continent: 'Azja', lat: 37.00, lng: 110.00,
+        path: [[35.0, 96.0], [38.0, 110.0], [37.5, 118.5]],
+        desc: 'Rzeka Żółta w północnych Chinach nazywana kolebką chińskiej cywilizacji.' 
+      },
+      { id: 'as-j55', name: 'Kaspijskie', code: '55', category: 'jezioro', continent: 'Azja', lat: 41.50, lng: 50.80, desc: 'Największe jezioro świata (morze śródlądowe).' },
+      { id: 'as-j56', name: 'Bałchasz', code: '56', category: 'jezioro', continent: 'Azja', lat: 46.50, lng: 74.50, desc: 'Wielkie jezioro bezodpływowe w Kazachstanie (pół-słodkie, pół-słone).' },
+      { id: 'as-j57', name: 'Bajkał', code: '57', category: 'jezioro', continent: 'Azja', lat: 53.50, lng: 108.00, desc: 'Najstarsze i najgłębsze jezioro słodkowodne Ziemi.' },
+      { id: 'as-j58', name: 'Zb. Krasnojarski', code: '58', category: 'jezioro', continent: 'Azja', lat: 55.00, lng: 92.00, desc: 'Zbiornik zaporowy na rzece Jenisej.' },
+      { id: 'as-j59', name: 'Zb. Bracki', code: '59', category: 'jezioro', continent: 'Azja', lat: 56.00, lng: 101.50, desc: 'Sztuczny zbiornik zaporowy na rzece Angara.' },
+      { id: 'as-j60', name: 'Aralskie', code: '60', category: 'jezioro', continent: 'Azja', lat: 45.00, lng: 59.00, desc: 'Wysychające słone jezioro w Kazachstanie i Uzbekistanie.' },
+      { id: 'as-j61', name: 'Urmia', code: '61', category: 'jezioro', continent: 'Azja', lat: 37.60, lng: 45.40, desc: 'Bezodpływowe słone jezioro w Iranie.' },
+      { id: 'as-j62', name: 'Wan', code: '62', category: 'jezioro', continent: 'Azja', lat: 38.60, lng: 42.80, desc: 'Największe jezioro w Turcji.' },
+      { id: 'as-j63', name: 'Sewan', code: '63', category: 'jezioro', continent: 'Azja', lat: 40.30, lng: 45.30, desc: 'Największe górskie jezioro Kaukazu w Armenii.' },
+      { id: 'as-j64', name: 'Issyk-Kul', code: '64', category: 'jezioro', continent: 'Azja', lat: 42.40, lng: 77.20, desc: 'Drugie największe górskie jezioro świata (Kirgistan).' },
+      { id: 'as-j65', name: 'Chanka', code: '65', category: 'jezioro', continent: 'Azja', lat: 44.80, lng: 132.40, desc: 'Jezioro na granicy Rosji i Chin.' },
+      { 
+        id: 'as-k66', name: 'Wielki Kanał', code: '66', category: 'kanal', continent: 'Azja', lat: 34.00, lng: 117.00,
+        path: [[39.9, 116.4], [32.0, 119.4]],
+        desc: 'Najdłuższy sztuczny kanał wybudowany przez człowieka (Chiny).' 
+      },
+      { 
+        id: 'as-k67', name: 'Karakumski', code: '67', category: 'kanal', continent: 'Azja', lat: 37.50, lng: 62.00,
+        path: [[37.5, 65.5], [37.9, 58.3]],
+        desc: 'Potężny kanał nawadniający pustynię Karakum w Turkmenistanie.' 
+      },
+
+      // ================= AUSTRALIA I OCEANIA =================
+      { id: 'au-w1', name: 'Timor', code: 'I', category: 'wyspa', continent: 'Australia i Oceania', lat: -9.20, lng: 124.90, desc: 'Wyspa podzielona między Indonezję i Timor Wschodni.' },
+      { id: 'au-w2', name: 'Nowa Gwinea', code: 'II', category: 'wyspa', continent: 'Australia i Oceania', lat: -5.00, lng: 140.00, desc: 'Druga pod względem powierzchni wyspa świata.' },
+      { id: 'au-w3', name: 'Nowa Brytania', code: 'III', category: 'wyspa', continent: 'Australia i Oceania', lat: -5.70, lng: 150.50, desc: 'Największa wyspa Archipelagu Bismarcka (Papua-Nowa Gwinea).' },
+      { id: 'au-w4', name: 'Salomona', code: 'IV', category: 'wyspa', continent: 'Australia i Oceania', lat: -9.00, lng: 160.00, desc: 'Wyspy w Melanezji na Oceanie Spokojnym.' },
+      { id: 'au-w5', name: 'Nowa Kaledonia', code: 'V', category: 'wyspa', continent: 'Australia i Oceania', lat: -21.50, lng: 165.50, desc: 'Wyspa w Melanezji z wielkim rafowym koralowcem.' },
+      { id: 'au-w6', name: 'Fidżi', code: 'VI', category: 'wyspa', continent: 'Australia i Oceania', lat: -17.80, lng: 178.00, desc: 'Wyspiarskie państwo w Oceanii.' },
+      { id: 'au-w7a', name: 'Nowa Zelandia (Północna)', code: 'VII', category: 'wyspa', continent: 'Australia i Oceania', lat: -38.50, lng: 175.50, desc: 'Północna główna wyspa Nowej Zelandii.' },
+      { id: 'au-w7b', name: 'Nowa Zelandia (Południowa)', code: 'VII', category: 'wyspa', continent: 'Australia i Oceania', lat: -43.50, lng: 170.50, desc: 'Południowa wyspa Nowej Zelandii z Alpami Południowymi.' },
+      { id: 'au-w8', name: 'Tasmania', code: 'VIII', category: 'wyspa', continent: 'Australia i Oceania', lat: -42.00, lng: 146.60, desc: 'Wyspa na południe od kontynentu australijskiego.' },
+      { id: 'au-w9', name: 'Marschalla', code: 'IX', category: 'wyspa', continent: 'Australia i Oceania', lat: 7.10, lng: 171.00, desc: 'Atolowy archipelag w Mikronezji.' },
+      { id: 'au-w10', name: 'Bismarcka', code: 'X', category: 'wyspa', continent: 'Australia i Oceania', lat: -4.00, lng: 148.00, desc: 'Archipelag u wybrzeży Nowej Gwinei.' },
+      { id: 'au-w11', name: 'Hawaje', code: 'XI', category: 'wyspa', continent: 'Australia i Oceania', lat: 20.00, lng: -155.50, desc: 'Wulkaniczne wyspy w Polinezji na Pacyfiku.' },
+      { id: 'au-p12', name: 'Jork (Półwysep Jork)', code: 'XII', category: 'polwysep', continent: 'Australia i Oceania', lat: -14.00, lng: 142.50, desc: 'Półwysep na północnym krańcu Queensland (Australia).' },
+      { id: 'au-p13', name: 'Ziemia Arnhema', code: 'XIII', category: 'polwysep', continent: 'Australia i Oceania', lat: -13.00, lng: 134.00, desc: 'Półwysep na północy Australii.' },
+      { 
+        id: 'au-r14', name: 'Murray', code: 'XIV', category: 'rzeka', continent: 'Australia i Oceania', lat: -35.00, lng: 143.00,
+        path: [[-36.5, 148.0], [-34.1, 141.6], [35.3, 139.3]],
+        desc: 'Najdłuższa rzeka Australii uchodząca do Wielkiej Zatoki Australijskiej.' 
+      },
+      { 
+        id: 'au-r15', name: 'Darling', code: 'XV', category: 'rzeka', continent: 'Australia i Oceania', lat: -30.00, lng: 145.00,
+        path: [[-29.5, 150.0], [-31.5, 143.5], [-34.1, 141.6]],
+        desc: 'Najdłuższy dopływ rzeki Murray w Australii.' 
+      },
+      { id: 'au-j16', name: 'Eyre', code: 'XVI', category: 'jezioro', continent: 'Australia i Oceania', lat: -28.40, lng: 137.30, desc: 'Bezodpływowe wysychające słone jezioro w centrum Australii.' }
+    ];
+
+    // STATE MANAGEMENT
+    let map = null;
+    let tileLayers = {};
+    let activeTileLayer = 'physical';
+    let mapMarkers = [];
+    let mapPolylines = [];
+    
+    let currentCategory = 'ALL';
+    let currentContinent = 'ALL';
+    let searchQuery = '';
+    let selectedId = null;
+    let currentMode = 'explore'; // 'explore' | 'quiz'
+    let onlyMistakesFilter = false;
+
+    // PERSISTENT MISTAKES STORAGE (localStorage)
+    let savedMistakes = new Set(JSON.parse(localStorage.getItem('geoMapMistakes') || '[]'));
+    let sessionMistakes = [];
+
+    // QUIZ STATE
+    let quizList = [];
+    let quizIndex = 0;
+    let quizScore = 0;
+    let quizType = 'find'; // 'find' | 'write'
+    let isQuizWaiting = false;
+
+    function saveMistakesToStorage() {
+      localStorage.setItem('geoMapMistakes', JSON.stringify([...savedMistakes]));
+      updateMistakesCounterUI();
+    }
+
+    function recordMistake(id) {
+      savedMistakes.add(id);
+      if (!sessionMistakes.includes(id)) {
+        sessionMistakes.push(id);
+      }
+      saveMistakesToStorage();
+    }
+
+    function clearMistakeForItem(id) {
+      if (savedMistakes.has(id)) {
+        savedMistakes.delete(id);
+        saveMistakesToStorage();
+      }
+    }
+
+    function clearAllMistakes() {
+      savedMistakes.clear();
+      onlyMistakesFilter = false;
+      updateMistakesFilterButtonStyle();
+      saveMistakesToStorage();
+      applyFiltersAndRenderList();
+    }
+
+    function updateMistakesCounterUI() {
+      const count = savedMistakes.size;
+      const cntEl = document.getElementById('cnt-mistakes');
+      const clearBtn = document.getElementById('clear-mistakes-btn');
+      if (cntEl) cntEl.textContent = count;
+      if (clearBtn) {
+        if (count > 0) clearBtn.classList.remove('hidden');
+        else clearBtn.classList.add('hidden');
+      }
+    }
+
+    function toggleMistakesFilter() {
+      onlyMistakesFilter = !onlyMistakesFilter;
+      updateMistakesFilterButtonStyle();
+      applyFiltersAndRenderList();
+    }
+
+    function updateMistakesFilterButtonStyle() {
+      const btn = document.getElementById('filter-mistakes-btn');
+      if (!btn) return;
+      if (onlyMistakesFilter) {
+        btn.className = 'flex-1 py-1.5 px-2.5 rounded-lg bg-rose-600 border border-rose-400 text-white font-bold flex items-center justify-center space-x-1.5 shadow-md shadow-rose-600/20 transition';
+      } else {
+        btn.className = 'flex-1 py-1.5 px-2.5 rounded-lg bg-slate-950 border border-rose-500/30 hover:bg-rose-950/40 text-rose-300 font-semibold flex items-center justify-center space-x-1.5 transition';
+      }
+    }
+
+    // CATEGORY VISUAL CONFIGURATION
+    const catConfig = {
+      rzeka: { color: '#06b6d4', icon: 'fa-water', label: 'Rzeka', symbol: '🌊' },
+      jezioro: { color: '#2563eb', icon: 'fa-droplet', label: 'Jezioro', symbol: '💧' },
+      kanal: { color: '#d946ef', icon: 'fa-route', label: 'Kanał', symbol: '🚧' },
+      wyspa: { color: '#10b981', icon: 'fa-island-tropical', label: 'Wyspa', symbol: '🏝️' },
+      polwysep: { color: '#f59e0b', icon: 'fa-mountain', label: 'Półwysep', symbol: '⛰️' }
+    };
+
+    // INIT LEAFLET MAP
+    window.onload = function() {
+      initMap();
+      renderAllMapElements();
+      updateCategoryCounts();
+      updateMistakesCounterUI();
+      applyFiltersAndRenderList();
+    };
+
+    function initMap() {
+      // Create Leaflet instance
+      map = L.map('leaflet-map', {
+        center: [20, 10],
+        zoom: 3,
+        minZoom: 2,
+        maxZoom: 12,
+        zoomControl: false
+      });
+
+      // Zoom control in top right
+      L.control.zoom({ position: 'topright' }).addTo(map);
+
+      // Tile Layer 1: Esri World Physical Map (Terrain without disruptive label text for pure physical geography practice)
+      tileLayers.physical = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 8
+      });
+
+      // Tile Layer 2: Topo Map with Labels (for study verification mode)
+      tileLayers.topo = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap',
+        maxZoom: 12
+      });
+
+      tileLayers.physical.addTo(map);
+    }
+
+    function setTileLayer(type) {
+      activeTileLayer = type;
+      if (type === 'physical') {
+        map.removeLayer(tileLayers.topo);
+        map.addLayer(tileLayers.physical);
+        document.getElementById('layer-phys-btn').className = 'px-2.5 py-1.5 rounded-lg font-medium bg-slate-800 text-cyan-400 shadow-sm transition flex items-center space-x-1';
+        document.getElementById('layer-topo-btn').className = 'px-2.5 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center space-x-1';
+      } else {
+        map.removeLayer(tileLayers.physical);
+        map.addLayer(tileLayers.topo);
+        document.getElementById('layer-topo-btn').className = 'px-2.5 py-1.5 rounded-lg font-medium bg-slate-800 text-cyan-400 shadow-sm transition flex items-center space-x-1';
+        document.getElementById('layer-phys-btn').className = 'px-2.5 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center space-x-1';
+      }
+    }
+
+    // RENDER RIVERS (POLYLINES) & MARKERS (BADGES)
+    function renderAllMapElements() {
+      // Clear existing
+      mapMarkers.forEach(m => map.removeLayer(m.layer));
+      mapPolylines.forEach(p => map.removeLayer(p.layer));
+      mapMarkers = [];
+      mapPolylines = [];
+
+      geoDatabase.forEach(item => {
+        const cfg = catConfig[item.category];
+
+        // 1. Draw River or Canal Polyline if present
+        if (item.path && item.path.length > 0) {
+          const isCanal = item.category === 'kanal';
+          const line = L.polyline(item.path, {
+            color: cfg.color,
+            weight: isCanal ? 3 : 4,
+            opacity: 0.85,
+            className: isCanal ? 'canal-path' : 'river-path'
+          }).addTo(map);
+
+          line.on('click', () => selectItem(item.id, false));
+          mapPolylines.push({ id: item.id, layer: line });
+        }
+
+        // 2. Custom DivIcon Badge Marker
+        const iconHtml = `
+          <div id="badge-${item.id}" class="marker-badge" style="background-color: ${cfg.color}; width: 26px; height: 26px; font-size: 11px;">
+            ${item.code}
+          </div>
+        `;
+
+        const customIcon = L.divIcon({
+          html: iconHtml,
+          className: 'custom-map-pin',
+          iconSize: [26, 26],
+          iconAnchor: [13, 13]
+        });
+
+        const marker = L.marker([item.lat, item.lng], { icon: customIcon }).addTo(map);
+        
+        // Tooltip hover (only active in explore mode)
+        marker.bindTooltip(`<b>[${item.code}] ${item.name}</b> (${cfg.label})`, {
+          direction: 'top',
+          offset: [0, -10],
+          className: 'bg-slate-900 text-slate-100 border border-slate-700 px-2 py-1 rounded-lg text-xs font-semibold'
+        });
+
+        marker.on('mouseover', () => {
+          if (currentMode === 'quiz') marker.closeTooltip();
+        });
+
+        marker.on('click', () => selectItem(item.id, false));
+        mapMarkers.push({ id: item.id, layer: marker });
+      });
+    }
+
+    // UPDATE CATEGORY COUNTS
+    function updateCategoryCounts() {
+      document.getElementById('cnt-ALL').textContent = geoDatabase.length;
+      ['rzeka', 'jezioro', 'kanal', 'wyspa', 'polwysep'].forEach(cat => {
+        const count = geoDatabase.filter(i => i.category === cat).length;
+        document.getElementById(`cnt-${cat}`).textContent = count;
+      });
+    }
+
+    // APPLY FILTERS & POPULATE SIDEBAR
+    function applyFiltersAndRenderList() {
+      const container = document.getElementById('items-list');
+      container.innerHTML = '';
+
+      const filtered = geoDatabase.filter(item => {
+        const matchCategory = (currentCategory === 'ALL' || item.category === currentCategory);
+        const matchContinent = (currentContinent === 'ALL' || item.continent === currentContinent);
+        const matchMistake = (!onlyMistakesFilter || savedMistakes.has(item.id));
+        const q = searchQuery.toLowerCase();
+        const matchSearch = searchQuery === '' || 
+          item.name.toLowerCase().includes(q) ||
+          item.code.toLowerCase().includes(q) ||
+          item.continent.toLowerCase().includes(q);
+
+        return matchCategory && matchContinent && matchMistake && matchSearch;
+      });
+
+      document.getElementById('visible-count').textContent = filtered.length;
+
+      // Update visibility of markers & polylines on Leaflet map
+      geoDatabase.forEach(item => {
+        const isVisible = filtered.some(f => f.id === item.id);
+        const m = mapMarkers.find(x => x.id === item.id);
+        if (m) {
+          if (isVisible) map.addLayer(m.layer);
+          else map.removeLayer(m.layer);
+        }
+        const p = mapPolylines.find(x => x.id === item.id);
+        if (p) {
+          if (isVisible) map.addLayer(p.layer);
+          else map.removeLayer(p.layer);
+        }
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-10 text-slate-500 text-xs">
+            <i class="fa-solid ${onlyMistakesFilter ? 'fa-circle-check text-emerald-500' : 'fa-magnifying-glass'} text-2xl mb-2"></i>
+            <p>${onlyMistakesFilter ? 'Brak zapisanych błędów do powtórki! Świetna robota.' : 'Brak obiektów spełniających kryteria.'}</p>
+          </div>
+        `;
+        return;
+      }
+
+      // Render Item List
+      filtered.forEach(item => {
+        const cfg = catConfig[item.category];
+        const isSelected = selectedId === item.id;
+        const hasMistake = savedMistakes.has(item.id);
+
+        const card = document.createElement('div');
+        card.className = `p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
+          isSelected 
+            ? 'bg-slate-800 border-cyan-500 ring-1 ring-cyan-500/50' 
+            : hasMistake
+              ? 'bg-rose-950/20 border-rose-500/30 hover:bg-rose-950/40'
+              : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/60 hover:border-slate-700'
+        }`;
+        card.onclick = () => selectItem(item.id, true);
+
+        card.innerHTML = `
+          <div class="flex items-center space-x-2.5 min-w-0">
+            <span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold shadow-sm" style="background-color: ${cfg.color}20; color: ${cfg.color}; border: 1px solid ${cfg.color}40;">
+              ${cfg.symbol}
+            </span>
+            <div class="truncate">
+              <div class="flex items-center space-x-1.5">
+                <span class="text-[11px] font-mono-code font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">${item.code}</span>
+                <span class="font-bold text-xs text-slate-100 truncate">${item.name}</span>
+                ${hasMistake ? '<span title="Zapisane do powtórki" class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>' : ''}
+              </div>
+              <div class="text-[10px] text-slate-400 truncate">${item.continent} • ${cfg.label}</div>
+            </div>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[10px] text-slate-600"></i>
+        `;
+
+        container.appendChild(card);
+      });
+    }
+
+    // SELECT ITEM ON LIST OR MAP
+    function selectItem(id, fly = true) {
+      if (currentMode === 'quiz') {
+        if (quizType === 'find' && !isQuizWaiting) {
+          checkQuizAnswer(id);
+        }
+        return;
+      }
+
+      selectedId = id;
+      const item = geoDatabase.find(i => i.id === id);
+      if (!item) return;
+
+      const cfg = catConfig[item.category];
+
+      // 1. Show Bottom Info Drawer
+      const drawer = document.getElementById('info-drawer');
+      document.getElementById('drawer-title').textContent = item.name;
+      document.getElementById('drawer-code').textContent = `Kod: ${item.code}`;
+      document.getElementById('drawer-cat').textContent = cfg.label.toUpperCase();
+      document.getElementById('drawer-cat').style.color = cfg.color;
+      document.getElementById('drawer-continent').textContent = item.continent;
+      document.getElementById('drawer-desc').textContent = item.desc;
+      
+      const iconBox = document.getElementById('drawer-icon');
+      iconBox.textContent = cfg.symbol;
+      iconBox.style.backgroundColor = `${cfg.color}20`;
+      iconBox.style.borderColor = `${cfg.color}40`;
+
+      drawer.classList.remove('hidden');
+
+      // 2. Fly Map to Location
+      if (fly) {
+        map.flyTo([item.lat, item.lng], 6, { duration: 1.2 });
+      }
+
+      // 3. Highlight Sidebar List
+      applyFiltersAndRenderList();
+
+      // Close Mobile Sidebar
+      if (window.innerWidth < 768) {
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+      }
+    }
+
+    function closeInfoDrawer() {
+      document.getElementById('info-drawer').classList.add('hidden');
+      selectedId = null;
+      applyFiltersAndRenderList();
+    }
+
+    function resetMapPosition() {
+      map.flyTo([20, 10], 3);
+      closeInfoDrawer();
+    }
+
+    // SEARCH & FILTER CONTROLS
+    function handleSearch() {
+      searchQuery = document.getElementById('search-input').value.trim();
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (searchQuery.length > 0) clearBtn.classList.remove('hidden');
+      else clearBtn.classList.add('hidden');
+      applyFiltersAndRenderList();
+    }
+
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      searchQuery = '';
+      document.getElementById('clear-search-btn').classList.add('hidden');
+      applyFiltersAndRenderList();
+    }
+
+    function setContinent(cont) {
+      currentContinent = cont;
+      document.querySelectorAll('.cont-btn').forEach(btn => {
+        btn.classList.remove('bg-cyan-600', 'text-white', 'active');
+        btn.classList.add('bg-slate-800', 'text-slate-400');
+      });
+
+      const mapContId = {
+        'ALL': 'cont-ALL',
+        'Ameryka Południowa': 'cont-SA',
+        'Ameryka Północna': 'cont-NA',
+        'Afryka': 'cont-AF',
+        'Azja': 'cont-AS',
+        'Australia i Oceania': 'cont-AU'
+      };
+      const activeBtn = document.getElementById(mapContId[cont]);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-800', 'text-slate-400');
+        activeBtn.classList.add('bg-cyan-600', 'text-white', 'active');
+      }
+
+      applyFiltersAndRenderList();
+    }
+
+    function setCategory(cat) {
+      currentCategory = cat;
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.classList.remove('border-cyan-500/50', 'bg-slate-800', 'font-semibold', 'active');
+        btn.classList.add('bg-slate-950', 'border-slate-800');
+      });
+
+      const activeBtn = document.getElementById(`cat-${cat}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-950', 'border-slate-800');
+        activeBtn.classList.add('bg-slate-800', 'border-cyan-500/50', 'font-semibold', 'active');
+      }
+
+      applyFiltersAndRenderList();
+    }
+
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      sidebar.classList.toggle('-translate-x-full');
+    }
+
+    // ================= QUIZ MODE LOGIC =================
+    function switchMode(mode) {
+      currentMode = mode;
+      const exploreBtn = document.getElementById('mode-explore-btn');
+      const quizBtn = document.getElementById('mode-quiz-btn');
+      const quizPanel = document.getElementById('quiz-panel');
+
+      if (mode === 'quiz') {
+        exploreBtn.className = 'px-3 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+        quizBtn.className = 'px-3 py-1.5 rounded-lg font-semibold bg-amber-600 text-white shadow-sm transition';
+        quizPanel.classList.remove('hidden');
+        closeInfoDrawer();
+        // Force physical layer without names for fair quiz
+        if (activeTileLayer !== 'physical') setTileLayer('physical');
+        startQuiz();
+      } else {
+        quizBtn.className = 'px-3 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+        exploreBtn.className = 'px-3 py-1.5 rounded-lg font-semibold bg-cyan-600 text-white shadow-sm transition';
+        quizPanel.classList.add('hidden');
+        clearMarkerHighlights();
+        applyFiltersAndRenderList();
+      }
+    }
+
+    function setQuizType(type) {
+      quizType = type;
+      const findBtn = document.getElementById('qtype-find-btn');
+      const writeBtn = document.getElementById('qtype-write-btn');
+      const findUI = document.getElementById('quiz-find-ui');
+      const writeUI = document.getElementById('quiz-write-ui');
+
+      if (type === 'find') {
+        findBtn.className = 'py-1.5 px-2 rounded-lg font-semibold bg-amber-600 text-white transition';
+        writeBtn.className = 'py-1.5 px-2 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+        findUI.classList.remove('hidden');
+        writeUI.classList.add('hidden');
+      } else {
+        writeBtn.className = 'py-1.5 px-2 rounded-lg font-semibold bg-amber-600 text-white transition';
+        findBtn.className = 'py-1.5 px-2 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+        writeUI.classList.remove('hidden');
+        findUI.classList.add('hidden');
+      }
+
+      startQuiz();
+    }
+
+    function clearMarkerHighlights() {
+      document.querySelectorAll('.marker-badge').forEach(el => {
+        el.classList.remove('marker-active');
+      });
+      mapPolylines.forEach(p => {
+        const el = p.layer.getElement();
+        if (el) el.classList.remove('river-active');
+      });
+    }
+
+    function highlightTargetOnMap(target) {
+      clearMarkerHighlights();
+      const badgeEl = document.getElementById(`badge-${target.id}`);
+      if (badgeEl) {
+        badgeEl.classList.add('marker-active');
+      }
+      const polyObj = mapPolylines.find(p => p.id === target.id);
+      if (polyObj && polyObj.layer.getElement()) {
+        polyObj.layer.getElement().classList.add('river-active');
+      }
+      map.flyTo([target.lat, target.lng], 5, { duration: 1.0 });
+    }
+
+    function startQuiz(customPool = null) {
+      let pool = customPool;
+
+      if (!pool) {
+        // Use currently filtered items (including "Do powtórki" if active)
+        const filtered = geoDatabase.filter(item => {
+          const matchCategory = (currentCategory === 'ALL' || item.category === currentCategory);
+          const matchContinent = (currentContinent === 'ALL' || item.continent === currentContinent);
+          const matchMistake = (!onlyMistakesFilter || savedMistakes.has(item.id));
+          return matchCategory && matchContinent && matchMistake;
+        });
+        pool = filtered.length >= 1 ? filtered : geoDatabase;
+      }
+
+      quizList = [...pool].sort(() => 0.5 - Math.random());
+      quizIndex = 0;
+      quizScore = 0;
+      sessionMistakes = [];
+      isQuizWaiting = false;
+      updateQuizUI();
+    }
+
+    function startMistakesQuiz() {
+      const mistakesPool = geoDatabase.filter(item => sessionMistakes.includes(item.id));
+      if (mistakesPool.length > 0) {
+        startQuiz(mistakesPool);
+      }
+    }
+
+    function updateQuizUI() {
+      clearMarkerHighlights();
+      isQuizWaiting = false;
+
+      const feedback = document.getElementById('quiz-feedback');
+      feedback.className = 'hidden';
+
+      const endActions = document.getElementById('quiz-end-actions');
+      const activeActions = document.getElementById('quiz-active-actions');
+
+      if (quizIndex >= quizList.length) {
+        document.getElementById('quiz-find-ui').classList.remove('hidden');
+        document.getElementById('quiz-write-ui').classList.add('hidden');
+        document.getElementById('quiz-target-name').textContent = 'Koniec Sprawdzianu! 🎉';
+        document.getElementById('quiz-target-hint').textContent = `Uzyskany wynik: ${quizScore} / ${quizList.length}`;
+        
+        activeActions.classList.add('hidden');
+        endActions.classList.remove('hidden');
+
+        const retryBtn = document.getElementById('retry-mistakes-btn');
+        if (sessionMistakes.length > 0) {
+          document.getElementById('session-mistakes-count').textContent = sessionMistakes.length;
+          retryBtn.classList.remove('hidden');
+        } else {
+          retryBtn.classList.add('hidden');
+        }
+        return;
+      }
+
+      endActions.classList.add('hidden');
+      activeActions.classList.remove('hidden');
+
+      const target = quizList[quizIndex];
+      const cfg = catConfig[target.category];
+
+      document.getElementById('quiz-score').textContent = `${quizScore} / ${quizIndex}`;
+
+      if (quizType === 'find') {
+        document.getElementById('quiz-find-ui').classList.remove('hidden');
+        document.getElementById('quiz-write-ui').classList.add('hidden');
+        document.getElementById('quiz-target-name').textContent = target.name;
+        document.getElementById('quiz-target-hint').textContent = `Kategoria: ${cfg.label.toUpperCase()} • Kontynent: ${target.continent}`;
+      } else {
+        document.getElementById('quiz-find-ui').classList.add('hidden');
+        document.getElementById('quiz-write-ui').classList.remove('hidden');
+        document.getElementById('quiz-write-hint').textContent = `Kategoria: ${cfg.label.toUpperCase()} • Kontynent: ${target.continent}`;
+        
+        const input = document.getElementById('quiz-answer-input');
+        input.value = '';
+        input.disabled = false;
+        document.getElementById('quiz-submit-btn').disabled = false;
+        
+        highlightTargetOnMap(target);
+        setTimeout(() => input.focus(), 100);
+      }
+    }
+
+    // Normalize string for forgiving comparison (removes diacritics, punctuation, parentheses, extra spaces)
+    function normalizeText(str) {
+      return str
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ł/g, 'l')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function submitWrittenAnswer(e) {
+      e.preventDefault();
+      if (isQuizWaiting || quizIndex >= quizList.length) return;
+
+      const input = document.getElementById('quiz-answer-input');
+      const userAnswer = normalizeText(input.value);
+      if (!userAnswer) return;
+
+      isQuizWaiting = true;
+      input.disabled = true;
+      document.getElementById('quiz-submit-btn').disabled = true;
+
+      const target = quizList[quizIndex];
+      const feedback = document.getElementById('quiz-feedback');
+
+      // Generate acceptable variants (full name, without parentheses, inside parentheses)
+      const fullNorm = normalizeText(target.name);
+      const withoutParens = normalizeText(target.name.replace(/\(.*?\)/g, ''));
+      const parenMatch = target.name.match(/\((.*?)\)/);
+      const insideParens = parenMatch ? normalizeText(parenMatch[1]) : '';
+
+      // Also allow omitting common prefixes like "kanal", "zb", "polwysep" if user typed core name
+      const coreName = withoutParens.replace(/^(kanal|zb|polwysep)\s+/, '');
+
+      const isCorrect = (
+        userAnswer === fullNorm ||
+        (withoutParens.length >= 3 && userAnswer === withoutParens) ||
+        (insideParens.length >= 3 && userAnswer === insideParens) ||
+        (coreName.length >= 4 && userAnswer === coreName)
+      );
+
+      if (isCorrect) {
+        quizScore++;
+        clearMistakeForItem(target.id);
+        feedback.textContent = `Brawo! Poprawna odpowiedź: ${target.name} (Kod: ${target.code})`;
+        feedback.className = 'mt-2.5 text-xs font-bold py-1.5 px-3 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 block';
+      } else {
+        recordMistake(target.id);
+        feedback.textContent = `Błąd! Prawidłowa nazwa to: ${target.name} (Kod: ${target.code}) — zapisano do powtórki`;
+        feedback.className = 'mt-2.5 text-xs font-bold py-1.5 px-3 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 block';
+      }
+
+      document.getElementById('quiz-score').textContent = `${quizScore} / ${quizIndex + 1}`;
+
+      setTimeout(() => {
+        quizIndex++;
+        updateQuizUI();
+      }, 2000);
+    }
+
+    function checkQuizAnswer(clickedId) {
+      isQuizWaiting = true;
+      const target = quizList[quizIndex];
+      const feedback = document.getElementById('quiz-feedback');
+
+      if (clickedId === target.id) {
+        quizScore++;
+        clearMistakeForItem(target.id);
+        feedback.textContent = `Wspaniale! To dokładnie ${target.name}.`;
+        feedback.className = 'mt-2.5 text-xs font-bold py-1.5 px-3 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 block';
+      } else {
+        recordMistake(target.id);
+        const clicked = geoDatabase.find(i => i.id === clickedId);
+        feedback.textContent = `Błąd! Kliknięto: ${clicked ? clicked.name : 'inny obiekt'}. Szukany: ${target.name} — zapisano do powtórki.`;
+        feedback.className = 'mt-2.5 text-xs font-bold py-1.5 px-3 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 block';
+      }
+
+      document.getElementById('quiz-score').textContent = `${quizScore} / ${quizIndex + 1}`;
+
+      setTimeout(() => {
+        quizIndex++;
+        updateQuizUI();
+      }, 1600);
+    }
+
+    function skipQuiz() {
+      if (quizIndex >= quizList.length) return;
+      recordMistake(quizList[quizIndex].id);
+      quizIndex++;
+      updateQuizUI();
+    }
+
+    // Rejestracja Service Workera (działa przez https:// lub localhost, np. na GitHub Pages)
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js')
+          .then(() => console.log('Service Worker zarejestrowany – tryb offline aktywny!'))
+          .catch((err) => console.log('Service Worker niedostępny (wymagane https://):', err));
+      });
+    }
+  </script>
+</body>
+</html>
